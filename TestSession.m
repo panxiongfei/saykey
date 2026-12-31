@@ -86,6 +86,15 @@ static void recordFn(CGEventRef e) {}
     self.sample = @"abc不能复制这句话";
     [self collect:stale attempt:1 previous:nil];
     assert([[pb stringForType:NSPasteboardTypeString] isEqual:@"短句"]);
+    // An inactive external field must be discarded before asking for its value.
+    draftMode = NO;
+    voicePID = 0;
+    before = @"";
+    field = [NSObject new];
+    [self copyVoicePart:@"原句"];
+    assert(copiedField);
+    [self refreshVoiceClipboard];
+    assert(!copiedField && !copiedBefore && !copiedVoice);
     [pb releaseGlobally];
     NSLog(@"PASS clipboard and focus");
 }

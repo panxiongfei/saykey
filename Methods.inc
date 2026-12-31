@@ -49,7 +49,19 @@
 - (id)voiceValue {
     return draftMode ? draftText.string : attribute(field, kAXValueAttribute);
 }
+- (void)stopWatchingVoice {
+    watchToken++;
+    copiedVoice = nil;
+    copiedBefore = nil;
+    copiedField = nil;
+    copiedPID = 0;
+    copiedDraft = NO;
+    copiedRange = NSMakeRange(0, 0);
+    copiedClip = 0;
+    watchDeadline = 0;
+}
 - (void)copyVoicePart:(NSString *)part {
+    [self stopWatchingVoice];
     NSPasteboard *pb = padClipboard();
     [pb clearContents];
     BOOL copied = [pb setString:part forType:NSPasteboardTypeString];
@@ -58,6 +70,7 @@
         copiedBefore = [before copy];
         copiedRange = range;
         copiedDraft = draftMode;
+        copiedPID = voicePID;
         copiedField = draftMode ? nil : field;
         copiedClip = pb.changeCount;
     }
@@ -74,11 +87,12 @@
         return nil;
     id value = nil;
     if (copiedDraft) {
-        if (!draftText || IsSecureEventInputEnabled())
+        if (!draftText)
             return nil;
         value = draftText.string;
     } else {
-        if (!copiedField)
+        if (copiedPID <= 1 || front() != copiedPID || !copiedField ||
+            ![copiedField isEqual:focused(copiedPID)] || secureField(copiedField))
             return nil;
         value = attribute(copiedField, kAXValueAttribute);
     }
@@ -91,16 +105,25 @@
     if (!copiedVoice || !copiedBefore)
         return;
     NSPasteboard *pb = padClipboard();
-    if (pb.changeCount != copiedClip) {
-        copiedVoice = nil;
+    if (pb.changeCount != copiedClip || [NSDate timeIntervalSinceReferenceDate] >= watchDeadline ||
+        IsSecureEventInputEnabled()) {
+        [self stopWatchingVoice];
         return;
     }
     NSString *part = [self latestVoicePart];
-    if (!part || [part isEqualToString:copiedVoice])
+    // Only accept a continuation. A rewrite or deletion ends the correction window.
+    if (!part || ![part hasPrefix:copiedVoice] || pb.changeCount != copiedClip ||
+        [NSDate timeIntervalSinceReferenceDate] >= watchDeadline) {
+        [self stopWatchingVoice];
+        return;
+    }
+    if (part.length == copiedVoice.length)
         return;
     [pb clearContents];
-    if (![pb setString:part forType:NSPasteboardTypeString])
+    if (![pb setString:part forType:NSPasteboardTypeString]) {
+        [self stopWatchingVoice];
         return;
+    }
     copiedVoice = [part copy];
     copiedClip = pb.changeCount;
     copyResult = [NSString stringWithFormat:@"已补全语音 · %lu 字", (unsigned long)part.length];
@@ -109,16 +132,21 @@
 - (void)watchVoice:(NSInteger)token step:(int)step {
     if (token != watchToken || !copiedVoice)
         return;
+    if (step >= 10) {
+        [self stopWatchingVoice];
+        return;
+    }
     [self refreshVoiceClipboard];
-    if (step < 10 && token == watchToken && copiedVoice) {
+    if (token == watchToken && copiedVoice) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             [self watchVoice:token step:step + 1];
         });
     }
 }
 - (void)watchVoice {
+    watchDeadline = [NSDate timeIntervalSinceReferenceDate] + 5.0;
     NSInteger token = ++watchToken;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         [self watchVoice:token step:0];
     });
 }
@@ -232,6 +260,7 @@
         [self notice:@"请先结束或取消等待"];
         return;
     }
+    [self stopWatchingVoice];
     NSString *s = [draftText.string copy];
     if (!s.length) {
         [self notice:@"草稿为空"];
@@ -247,6 +276,7 @@
         [self notice:@"请先结束或取消等待"];
         return;
     }
+    [self stopWatchingVoice];
     [panel removeChildWindow:draft];
     [draft orderOut:nil];
     draftText.string = @"";
@@ -355,6 +385,7 @@
         [self notice:@"请松开修饰键"];
         return;
     }
+    [self stopWatchingVoice];
     voicePID = target;
     draftMode = [self draftFocused];
     if (draftMode) {
@@ -418,9 +449,7 @@
     hint = nil;
     pending = YES;
     selecting = NO;
-    watchToken++;
-    copiedVoice = nil;
-    copiedBefore = nil;
+    [self stopWatchingVoice];
     NSInteger token = ++generation;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                                  ([prefs boolForKey:@"holdOnly"] && alreadyReady ? 0 : 300) * NSEC_PER_MSEC),

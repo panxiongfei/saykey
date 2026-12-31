@@ -64,6 +64,8 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
     BOOL copiedDraft;
     id copiedField;
     NSInteger copiedClip, watchToken;
+    NSTimeInterval watchDeadline;
+    pid_t copiedPID;
     NSButton *closeDraft, *copyDraft;
     NSRunningApplication *priorApp;
     NSPanel *draft;
@@ -197,6 +199,8 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
         copyResult = nil;
     if (i == 17 || i == 18)
         [self refreshVoiceClipboard];
+    // Don't treat edits made with this keyboard as delayed dictation.
+    [self stopWatchingVoice];
     if (i == 15) {
         selecting = !selecting;
         selectionPID = target;
@@ -404,6 +408,7 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
         [self restoreDraft];
 }
 - (void)parkDraft {
+    [self stopWatchingVoice];
     if (!draft.visible)
         return;
     resumeDraft = YES;

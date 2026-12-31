@@ -42,9 +42,7 @@ static void recordFn(CGEventRef e) { abort(); }
     draftMode = YES;
     before = @"";
     range = NSMakeRange(0, 0);
-    [draftText setMarkedText:@"刚才录完"
-              selectedRange:NSMakeRange(4, 0)
-           replacementRange:NSMakeRange(0, 0)];
+    [draftText setMarkedText:@"刚才录完" selectedRange:NSMakeRange(4, 0) replacementRange:NSMakeRange(0, 0)];
     finishing = YES;
     assert([self allowEdit:10]);
     assert(!finishing && [self draftFocused]);
@@ -54,13 +52,41 @@ static void recordFn(CGEventRef e) { abort(); }
     [draftText insertText:@"这段音之后" replacementRange:NSMakeRange(4, 0)];
     [self refreshVoiceClipboard];
     assert([[padClipboard() stringForType:NSPasteboardTypeString] isEqual:@"刚才录完这段音之后"]);
+    // 模拟已结束的补全窗口。后续的编辑不能再被粘贴键读取。
+    [self watchVoice:watchToken step:10];
+    [draftText insertText:@"新编辑" replacementRange:NSMakeRange(draftText.string.length, 0)];
+    [self refreshVoiceClipboard];
+    assert([[padClipboard() stringForType:NSPasteboardTypeString] isEqual:@"刚才录完这段音之后"]);
+    assert(!copiedVoice && !copiedBefore && !copiedField);
+    before = @"";
+    range = NSMakeRange(0, 0);
+    [self copyVoicePart:draftText.string];
     // 用户自己复制了别的内容时，不覆盖剪贴板
     [padClipboard() clearContents];
     [padClipboard() setString:@"别的东西" forType:NSPasteboardTypeString];
     [draftText insertText:@"。" replacementRange:NSMakeRange(draftText.string.length, 0)];
     [self refreshVoiceClipboard];
     assert([[padClipboard() stringForType:NSPasteboardTypeString] isEqual:@"别的东西"]);
+    assert(!copiedVoice && !copiedBefore && !copiedField);
+    // An expired deadline must also block a refresh before the timer runs.
+    before = @"";
+    [self copyVoicePart:@"原句"];
+    watchDeadline = [NSDate timeIntervalSinceReferenceDate] - 1;
+    draftText.string = @"原句后续编辑";
+    [self refreshVoiceClipboard];
+    assert(!copiedVoice && !copiedBefore);
+    assert([[padClipboard() stringForType:NSPasteboardTypeString] isEqual:@"原句"]);
+    // A larger, unrelated replacement is not a suffix.
+    before = @"";
+    [self copyVoicePart:@"原句"];
+    draftText.string = @"无关的替换内容";
+    [self refreshVoiceClipboard];
+    assert(!copiedVoice && !copiedBefore);
+    assert([[padClipboard() stringForType:NSPasteboardTypeString] isEqual:@"原句"]);
+    before = @"";
+    [self copyVoicePart:draftText.string];
     [self dismissDraft:nil];
+    assert(!copiedVoice && !copiedBefore && !copiedField);
     assert(!draftText.string.length);
     [padClipboard() releaseGlobally];
     NSLog(@"PASS scrollable draft");
