@@ -209,6 +209,10 @@
     });
 }
 - (void)endVoice {
+    if (passportVoice) {
+        [self stopPassportVoice];
+        return;
+    }
     if (!held && !listening)
         return;
     BOOL wasHeld = held;
@@ -356,6 +360,10 @@
     [draft makeFirstResponder:draftText];
 }
 - (void)prepareVoice {
+    if ([self passportReady]) {
+        [self startPassportVoice];
+        return;
+    }
     if (listening) {
         [self endVoice];
         down = -1;

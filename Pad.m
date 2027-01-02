@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+static BOOL passportLinked, passportVoice, passportHold, passportPreferBLE;
+static int passportFD = -1;
 static NSPanel *panel;
 static NSUserDefaults *prefs;
 static NSStatusItem *tray;
@@ -43,6 +45,8 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
 }
 @end
 @interface Pad : NSView <NSApplicationDelegate> {
+
+
     double scale;
     int down;
     NSPoint start, origin;
@@ -71,7 +75,13 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
     NSPanel *draft;
     NSTextView *draftText;
     NSScrollView *draftScroll;
+    BOOL passportLinkedView;
 }
+@end
+@interface Pad (Passport)
+- (BOOL)passportReady;
+- (void)startPassportVoice;
+- (void)stopPassportVoice;
 @end
 @implementation Pad
 - (BOOL)isFlipped {
@@ -324,7 +334,9 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
         down = -1;
         return;
     }
-    if (down == 9 && ![prefs boolForKey:@"useSystem"])
+    if (down == 9 && [self passportReady])
+        [self startPassportVoice];
+    else if (down == 9 && ![prefs boolForKey:@"useSystem"])
         [self prepareVoice];
     else if (listening && down >= 0) {
         [self endVoice];
@@ -357,6 +369,13 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
     int i = down;
     down = -1;
     self.needsDisplay = YES;
+    if (i == 9 && [self passportReady]) {
+        if (passportHold)
+            return;
+        if (passportVoice)
+            [self stopPassportVoice];
+        return;
+    }
     if (i == 9 && ![prefs boolForKey:@"useSystem"]) {
         if ([self tracks:i event:e] || held || (draftMode && pending))
             [self liftVoice];
@@ -499,6 +518,8 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
              @[ @"改用系统听写（不自动复制）", @"voiceMode:" ],
              @[ @"语音总是输入到底部草稿", @"preferDraft:" ],
              @[ @"语音仅按住说话（微信输入法）", @"holdOnly:" ], @[ @"检查按键权限", @"permission:" ],
+             @[ @"Passport 改用蓝牙", @"passportUseBLE:" ],
+             @[ @"Passport 让出当前 Mac", @"passportDrop:" ],
              @[ @"退出随音随手", @"terminate:" ]
          ]) {
         if ([@[ @"openDraft:", @"permission:", @"terminate:" ] containsObject:pair[1]])
@@ -554,12 +575,14 @@ static pid_t front(void) { return NSWorkspace.sharedWorkspace.frontmostApplicati
         [self reset:nil];
 }
 @end
+#include "Passport.inc"
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         Pad *app = [Pad new];
         NSApp.delegate = app;
+        passportStart(app);
         [NSApp run];
         return 0;
     }

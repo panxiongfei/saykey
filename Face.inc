@@ -28,6 +28,8 @@
         return @"等待识别结果";
     if (selecting)
         return @"方向键扩选";
+    if ([self passportReady])
+        return passportPreferBLE || passportFD < 0 ? @"Passport 蓝牙" : @"Passport USB";
     return copyResult ?: (commute ? @"通勤模式" : @"随音随手");
 }
 - (void)drawHeader {
